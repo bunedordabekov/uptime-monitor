@@ -1,0 +1,15 @@
+.git
+.github
+.env
+*.env
+backups
+tests
+scripts
+docs
+__pycache__
+*.pyc
+.pytest_cache
+*.db
+README.md
+run_demo.ps1
+git_setup.ps1
