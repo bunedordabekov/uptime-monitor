@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    name: Lint (flake8)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install flake8==7.1.1
+      - run: flake8 app tests
+
+  test:
+    name: API tests (pytest + PostgreSQL)
+    needs: lint
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.4-alpine
+        env:
+          POSTGRES_DB: uptime_test
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d uptime_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://test:test@localhost:5432/uptime_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest -v
+
+  build:
+    name: Docker build + smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t uptime-api:ci .
+      - name: Start stack with docker compose
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+      - name: Wait for /health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health; then echo; exit 0; fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - name: API smoke test
+        run: |
+          curl -fsS -X POST http://127.0.0.1:8000/targets \
+            -H 'Content-Type: application/json' \
+            -d '{"name":"example","url":"https://example.com"}'
+          echo
+          curl -fsS http://127.0.0.1:8000/targets
+          echo
+      - name: Security check (non-root user)
+        run: |
+          USER_ID=$(docker compose exec -T api id -u)
+          echo "api runs as uid=$USER_ID"
+          test "$USER_ID" != "0"
+      - name: Show status
+        if: always()
+        run: |
+          docker compose ps
+          docker images uptime-api
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
