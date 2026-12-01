@@ -1,0 +1,14 @@
+# Құпиялар — репозиторийге түспейді
+.env
+*.env
+!.env.example
+
+# Резервтік көшірмелер
+backups/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.db
